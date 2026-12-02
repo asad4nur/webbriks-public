@@ -134,6 +134,7 @@ export default function ChatWidget() {
   const live = useLiveSupport(isOpen);
 
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
+  const [revealReplyId, setRevealReplyId] = useState<string | null>(null);
   const [history, setHistory] = useState<AIHistoryEntry[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [input, setInput] = useState("");
@@ -148,6 +149,7 @@ export default function ChatWidget() {
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
 
   const listRef = useRef<HTMLDivElement>(null);
+  const messageSequence = useRef(0);
   const aiInputRef = useRef<HTMLTextAreaElement>(null);
   const liveInputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -178,6 +180,7 @@ export default function ChatWidget() {
   }, [isOpen]);
 
   function open() {
+    setRevealReplyId(null);
     setIsOpen(true);
     live.clearUnread();
     if (messages.length) return;
@@ -209,6 +212,7 @@ export default function ChatWidget() {
 
   function resetAll() {
     live.reset();
+    setRevealReplyId(null);
     store.remove(AI_ID_KEY, AI_HISTORY_KEY);
     setMessages([{ id: `welcome-${Date.now()}`, role: "assistant", text: WELCOME }]);
     setHistory([]);
@@ -221,8 +225,16 @@ export default function ChatWidget() {
     setShowEarlier(false);
   }
 
-  const addMessage = (role: DisplayMessage["role"], text: string, action?: DisplayMessage["action"]) =>
-    setMessages((prev) => [...prev, { id: `${role}-${Date.now()}-${prev.length}`, role, text, action }]);
+  function connectToTeam() {
+    setRevealReplyId(null);
+    void live.connect();
+  }
+
+  function addMessage(role: DisplayMessage["role"], text: string, action?: DisplayMessage["action"]) {
+    const id = `${role}-${++messageSequence.current}`;
+    setMessages((prev) => [...prev, { id, role, text, action }]);
+    return id;
+  }
 
   async function sendAI(preset?: string) {
     const text = (preset ?? input).trim();
@@ -268,7 +280,7 @@ export default function ChatWidget() {
       setHistory(nextHistory);
       store.set(AI_HISTORY_KEY, JSON.stringify(nextHistory));
       // The assistant raised the ticket itself: no form button, just the confirmation.
-      addMessage("assistant", reply, ticket ? undefined : action);
+      setRevealReplyId(addMessage("assistant", reply, ticket ? undefined : action));
       if (ticket) addMessage("system", `Ticket ${ticket.ticketId} has been created. We'll reply by email or WhatsApp.`);
     } catch {
       addMessage("system", "Sorry, I'm having trouble connecting right now. Please try again in a moment.");
@@ -459,7 +471,7 @@ export default function ChatWidget() {
             <>
               <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto overscroll-contain bg-linear-to-b from-tint-50 via-white to-tint-50/60 px-4 py-5">
                 {messages.map((msg) => (
-                  <div key={msg.id} className="animate-chat-in">
+                  <div key={msg.id} className={msg.id === revealReplyId ? "motion-safe:animate-chat-in" : "animate-chat-in"}>
                     <div className={`flex gap-2 ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
                       {msg.role !== "user" && <Mark className="mt-0.5 h-8 w-8" />}
                       <div
@@ -471,7 +483,7 @@ export default function ChatWidget() {
                               : `rounded-tl-md bg-white text-ink ${shadowCard}`
                         }`}
                       >
-                        {msg.role === "assistant" ? <MarkdownText text={msg.text} /> : msg.text}
+                        {msg.role === "assistant" ? <MarkdownText text={msg.text} reveal={msg.id === revealReplyId} /> : msg.text}
                       </div>
                     </div>
 
@@ -483,7 +495,7 @@ export default function ChatWidget() {
                           </button>
                         )}
                         {msg.action === "connect_live_support" && (
-                          <button type="button" onClick={live.connect} disabled={thinking} className={`${press} flex items-center gap-1.5 rounded-full bg-ink px-4 py-2.5 text-xs font-semibold text-white hover:bg-ink/85 disabled:opacity-50`}>
+                          <button type="button" onClick={connectToTeam} disabled={thinking} className={`${press} flex items-center gap-1.5 rounded-full bg-ink px-4 py-2.5 text-xs font-semibold text-white hover:bg-ink/85 disabled:opacity-50`}>
                             <Headphones className="h-3.5 w-3.5" aria-hidden /> Talk to our team
                           </button>
                         )}
@@ -504,7 +516,7 @@ export default function ChatWidget() {
                         {q}
                       </button>
                     ))}
-                    <button type="button" onClick={live.connect} className={`${press} flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-xs font-medium text-ink ring-1 ring-ink/10 hover:bg-tint-50`}>
+                    <button type="button" onClick={connectToTeam} className={`${press} flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-xs font-medium text-ink ring-1 ring-ink/10 hover:bg-tint-50`}>
                       <Headphones className="h-3.5 w-3.5" aria-hidden /> Talk to a person
                     </button>
                     <button type="button" onClick={() => setTicketView("hub")} className={`${press} flex items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-xs font-medium text-ink ring-1 ring-ink/10 hover:bg-tint-50`}>
